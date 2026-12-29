@@ -219,6 +219,163 @@ summaryRouter.get('/', async (req: Request, res: Response) => {
 });
 
 /**
+ * POST /api/v1/cases
+ * Register a new FIR / Case and automatically assign the creator.
+ * Allowed roles: ADMIN, SUPERVISOR, INVESTIGATOR, COURT_REGISTRAR.
+ */
+summaryRouter.post('/', async (req: Request, res: Response) => {
+  try {
+    const { userId, userRole } = await resolveUser(req.headers.authorization);
+    const allowedCreators = ['ADMIN', 'SUPERVISOR', 'INVESTIGATOR', 'COURT_REGISTRAR'];
+    if (!allowedCreators.includes(userRole)) {
+      return res.status(403).json({
+        success: false,
+        error: `Forbidden: Role ${userRole} is not authorized to register new FIR / cases.`,
+      });
+    }
+
+    const { case_number, title, status, department } = req.body;
+    if (!case_number || typeof case_number !== 'string' || !title || typeof title !== 'string') {
+      return res.status(400).json({
+        success: false,
+        error: 'Both case_number (FIR number) and title are required.',
+      });
+    }
+
+    const normalizedNumber = case_number.trim();
+    const dbStatus = (status || 'open').toLowerCase() === 'closed' ? 'closed' : 'open';
+
+    const { data: created, error: createErr } = await supabaseAdmin
+      .from('cases')
+      .insert({
+        case_number: normalizedNumber,
+        title: title.trim(),
+        status: dbStatus,
+        created_by: userId,
+      })
+      .select()
+      .single();
+
+    if (createErr || !created) {
+      const isDuplicate = createErr?.code === '23505';
+      return res.status(isDuplicate ? 409 : 400).json({
+        success: false,
+        error: isDuplicate
+          ? `FIR / Case number "${normalizedNumber}" already exists.`
+          : createErr?.message || 'Failed to create case.',
+      });
+    }
+
+    // Auto-assign the creator to the case so they can immediately view and upload documents
+    await supabaseAdmin.from('case_assignments').insert({
+      case_id: created.id,
+      user_id: userId,
+      role_in_case: userRole.toLowerCase(),
+    });
+
+    // Audit log
+    await supabaseAdmin.from('audit_logs').insert({
+      user_id: userId,
+      action: 'CASE_CREATED',
+      resource_type: 'case',
+      resource_id: created.id,
+      case_id: created.id,
+      ip_address: req.ip || '127.0.0.1',
+      metadata: {
+        case_number: created.case_number,
+        title: created.title,
+        department: department || 'ICJS Crime Branch',
+      },
+    });
+
+    return res.status(201).json({
+      success: true,
+      case: {
+        id: created.id,
+        case_id: created.id,
+        case_number: created.case_number,
+        title: created.title,
+        status: created.status === 'closed' ? 'CLOSED' : 'UNDER_INVESTIGATION',
+        department: department || 'ICJS Crime Branch',
+        created_at: created.created_at,
+        document_counts: { total: 0, sensitivity_a: 0, sensitivity_b: 0, sensitivity_c: 0, by_type: {} },
+        assigned_members: [userId],
+      },
+    });
+  } catch (err: any) {
+    if (handleAuthError(res, err)) return;
+    return res.status(500).json({ success: false, error: err?.message || 'Failed to create case.' });
+  }
+});
+
+/**
+ * PATCH /api/v1/cases/:caseId/status
+ * Update a case's status (open / closed).
+ * Allowed roles: ADMIN, SUPERVISOR, INVESTIGATOR, JUDGE, COURT_REGISTRAR.
+ */
+summaryRouter.patch('/:caseId/status', async (req: Request, res: Response) => {
+  try {
+    const { userId, userRole, userCaseIds } = await resolveUser(req.headers.authorization);
+    const allowedUpdaters = ['ADMIN', 'SUPERVISOR', 'INVESTIGATOR', 'JUDGE', 'COURT_REGISTRAR'];
+    if (!allowedUpdaters.includes(userRole)) {
+      return res.status(403).json({
+        success: false,
+        error: `Forbidden: Role ${userRole} cannot update case status.`,
+      });
+    }
+
+    const caseUuid = await resolveCaseUuid(req.params.caseId);
+    if (!caseUuid) {
+      return res.status(404).json({ success: false, error: 'Case not found.' });
+    }
+
+    const isPrivileged = userRole === 'ADMIN' || userRole === 'SUPERVISOR';
+    if (!isPrivileged && !userCaseIds.includes(caseUuid)) {
+      return res.status(403).json({
+        success: false,
+        error: 'Access denied: You are not assigned to this case.',
+      });
+    }
+
+    const rawStatus = String(req.body?.status || '').toUpperCase();
+    const dbStatus = rawStatus === 'CLOSED' ? 'closed' : 'open';
+
+    const { data: updated, error: updateErr } = await supabaseAdmin
+      .from('cases')
+      .update({ status: dbStatus })
+      .eq('id', caseUuid)
+      .select()
+      .single();
+
+    if (updateErr || !updated) {
+      return res.status(500).json({ success: false, error: updateErr?.message || 'Failed to update case status.' });
+    }
+
+    await supabaseAdmin.from('audit_logs').insert({
+      user_id: userId,
+      action: 'CASE_STATUS_UPDATED',
+      resource_type: 'case',
+      resource_id: caseUuid,
+      case_id: caseUuid,
+      ip_address: req.ip || '127.0.0.1',
+      metadata: { new_status: rawStatus || dbStatus },
+    });
+
+    return res.status(200).json({
+      success: true,
+      case: {
+        ...updated,
+        case_id: updated.id,
+        status: updated.status === 'closed' ? 'CLOSED' : 'UNDER_INVESTIGATION',
+      },
+    });
+  } catch (err: any) {
+    if (handleAuthError(res, err)) return;
+    return res.status(500).json({ success: false, error: err?.message || 'Failed to update case status.' });
+  }
+});
+
+/**
  * GET /api/v1/cases/:caseId/documents
  * FIX D: Lists documents for a specific case with role-based attestation filtering.
  */

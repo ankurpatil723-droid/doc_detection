@@ -10,18 +10,20 @@ import { Search } from '@/pages/Search';
 import { Sharing } from '@/pages/Sharing';
 import { AuditTrail } from '@/pages/AuditTrail';
 import { Verification } from '@/pages/Verification';
+import { FirManagement } from '@/pages/FirManagement';
+import { AdminPanel } from '@/pages/AdminPanel';
 import { PageWrapper } from '@/components/layout/PageWrapper';
 import { DocumentRecord } from '@/types/document.types';
 
 export const AppRouter: React.FC = () => {
   const { isAuthenticated, isMfaPending, caseAssignments } = useAuth();
   const [currentRoute, setCurrentRoute] = useState<string>('/dashboard');
-  const [selectedCaseId, setSelectedCaseId] = useState<string>('MH-PN-2026-0142');
+  const [selectedCaseId, setSelectedCaseId] = useState<string>('');
   const [selectedDocId, setSelectedDocId] = useState<string>('');
 
   // Sync selectedCaseId with user's assigned cases if available
   React.useEffect(() => {
-    if (caseAssignments.length > 0 && selectedCaseId === 'MH-PN-2026-0142') {
+    if (caseAssignments.length > 0 && !selectedCaseId) {
       setSelectedCaseId(caseAssignments[0].case_id);
     }
   }, [caseAssignments, selectedCaseId]);
@@ -70,6 +72,15 @@ export const AppRouter: React.FC = () => {
       );
     }
 
+    if (currentRoute === '/firs') {
+      return (
+        <FirManagement
+          onSelectCase={handleSelectCase}
+          onSelectDoc={handleSelectDoc}
+        />
+      );
+    }
+
     if (currentRoute === '/cases' || currentRoute.startsWith('/cases/')) {
       return (
         <CaseDetail
@@ -111,6 +122,10 @@ export const AppRouter: React.FC = () => {
 
     if (currentRoute === '/audit') {
       return <AuditTrail />;
+    }
+
+    if (currentRoute === '/admin') {
+      return <AdminPanel />;
     }
 
     // Default fallback

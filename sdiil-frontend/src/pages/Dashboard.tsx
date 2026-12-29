@@ -44,6 +44,70 @@ export const Dashboard: React.FC<DashboardProps> = ({
   const [acknowledgingId, setAcknowledgingId] = useState<string | null>(null);
   const [recentDocs, setRecentDocs] = useState<DocumentRecord[]>([]);
   const [sharingDoc, setSharingDoc] = useState<DocumentRecord | null>(null);
+  const [caseSearch, setCaseSearch] = useState('');
+  const [showNewCaseModal, setShowNewCaseModal] = useState(false);
+  const [newCaseNumber, setNewCaseNumber] = useState('');
+  const [newCaseTitle, setNewCaseTitle] = useState('');
+  const [newCaseDept, setNewCaseDept] = useState('ICJS Crime Branch, Special Cell');
+  const [isCreatingCase, setIsCreatingCase] = useState(false);
+
+  const canCreateCase =
+    user?.role === 'ADMIN' ||
+    user?.role === 'SUPERVISOR' ||
+    user?.role === 'INVESTIGATOR' ||
+    user?.role === 'COURT_REGISTRAR';
+
+  const handleCreateCase = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newCaseNumber.trim() || !newCaseTitle.trim()) {
+      toast.error('Please enter both FIR / Case Number and Case Title.');
+      return;
+    }
+    setIsCreatingCase(true);
+    try {
+      const {
+        data: { session },
+      } = await supabase.auth.getSession();
+      const token = session?.access_token;
+      const apiBase = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000/api/v1';
+
+      const res = await fetch(`${apiBase}/cases`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token || ''}`,
+        },
+        body: JSON.stringify({
+          case_number: newCaseNumber.trim(),
+          title: newCaseTitle.trim(),
+          department: newCaseDept.trim(),
+          status: 'open',
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || 'Failed to register FIR / Case');
+      }
+      toast.success(`Registered FIR / Case ${data.case.case_number}`);
+      setCases((prev) => [data.case, ...prev]);
+      setShowNewCaseModal(false);
+      setNewCaseNumber('');
+      setNewCaseTitle('');
+    } catch (err: any) {
+      toast.error(err?.message || 'Could not create case');
+    } finally {
+      setIsCreatingCase(false);
+    }
+  };
+
+  const filteredCases = cases.filter((c) => {
+    if (!caseSearch.trim()) return true;
+    const q = caseSearch.toLowerCase();
+    return (
+      c.case_number.toLowerCase().includes(q) ||
+      c.title.toLowerCase().includes(q)
+    );
+  });
 
   const loadAnomalies = async () => {
     try {
@@ -602,17 +666,53 @@ export const Dashboard: React.FC<DashboardProps> = ({
 
       {/* Case Folders Overview */}
       <div className="space-y-4">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
             <h3 className="text-h2 font-semibold text-text-primary">Assigned Case Folders</h3>
             <p className="text-xs text-text-secondary mt-0.5">
               Strictly filtered to cases present in your validated JWT claims.
             </p>
           </div>
+          <div className="flex items-center gap-2">
+            <input
+              type="text"
+              value={caseSearch}
+              onChange={(e) => setCaseSearch(e.target.value)}
+              placeholder="Search FIR / Case No..."
+              className="px-3 py-1.5 text-xs rounded-button bg-bg-elevated border border-border text-text-primary placeholder:text-text-muted focus:outline-none focus:border-accent-primary"
+            />
+            {canCreateCase && (
+              <Button
+                variant="primary"
+                size="sm"
+                onClick={() => setShowNewCaseModal(true)}
+              >
+                + Register FIR / Case
+              </Button>
+            )}
+          </div>
         </div>
 
+        {filteredCases.length === 0 ? (
+          <Card className="p-8 text-center space-y-3">
+            <FolderLock className="w-8 h-8 text-text-muted mx-auto" />
+            <p className="text-sm font-semibold text-text-primary">
+              {cases.length === 0 ? 'No Cases / FIRs Found' : 'No matching cases'}
+            </p>
+            <p className="text-xs text-text-muted max-w-md mx-auto">
+              {cases.length === 0
+                ? 'Register a new FIR / Case manually to start uploading and verifying evidence documents.'
+                : 'Try adjusting your case number search query.'}
+            </p>
+            {cases.length === 0 && canCreateCase && (
+              <Button variant="primary" size="sm" onClick={() => setShowNewCaseModal(true)}>
+                + Register First FIR / Case
+              </Button>
+            )}
+          </Card>
+        ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {cases.map((c) => (
+          {filteredCases.map((c) => (
             <Card
               key={c.case_id}
               className="p-5 flex flex-col justify-between hover:border-accent-primary transition-all duration-150 cursor-pointer group"
@@ -662,6 +762,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
             </Card>
           ))}
         </div>
+        )}
       </div>
 
       {/* Recent Case Documents with ABAC inspection */}
@@ -699,6 +800,71 @@ export const Dashboard: React.FC<DashboardProps> = ({
           onClose={() => setSharingDoc(null)}
           document={sharingDoc}
         />
+      )}
+
+      {/* Manual Register New FIR / Case Modal */}
+      {showNewCaseModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
+          <Card className="w-full max-w-md p-6 space-y-4">
+            <div className="flex items-center justify-between border-b border-border pb-3">
+              <h3 className="text-h3 font-semibold text-text-primary">Register New FIR / Case</h3>
+              <button
+                type="button"
+                onClick={() => setShowNewCaseModal(false)}
+                className="text-xs text-text-muted hover:text-text-primary"
+              >
+                Close
+              </button>
+            </div>
+            <form onSubmit={handleCreateCase} className="space-y-3">
+              <div>
+                <label className="block text-xs font-medium text-text-secondary mb-1">
+                  FIR / Case Number *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={newCaseNumber}
+                  onChange={(e) => setNewCaseNumber(e.target.value)}
+                  placeholder="e.g., FIR-2026-DL-0101"
+                  className="w-full px-3 py-2 text-xs rounded-button bg-bg-elevated border border-border text-text-primary"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-text-secondary mb-1">
+                  Case Title / Subject *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={newCaseTitle}
+                  onChange={(e) => setNewCaseTitle(e.target.value)}
+                  placeholder="e.g., State vs. Unknown (Cyber Fraud)"
+                  className="w-full px-3 py-2 text-xs rounded-button bg-bg-elevated border border-border text-text-primary"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-text-secondary mb-1">
+                  Department / Police Station
+                </label>
+                <input
+                  type="text"
+                  value={newCaseDept}
+                  onChange={(e) => setNewCaseDept(e.target.value)}
+                  className="w-full px-3 py-2 text-xs rounded-button bg-bg-elevated border border-border text-text-primary"
+                />
+              </div>
+              <div className="flex justify-end gap-2 pt-2">
+                <Button type="button" variant="ghost" size="sm" onClick={() => setShowNewCaseModal(false)}>
+                  Cancel
+                </Button>
+                <Button type="submit" variant="primary" size="sm" isLoading={isCreatingCase}>
+                  Register FIR / Case
+                </Button>
+              </div>
+            </form>
+          </Card>
+        </div>
       )}
     </div>
   );

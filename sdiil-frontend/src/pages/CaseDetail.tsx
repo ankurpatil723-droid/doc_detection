@@ -176,8 +176,15 @@ export const CaseDetail: React.FC<CaseDetailProps> = ({
 
   if (!currentCase) {
     return (
-      <div className="p-8 text-center text-text-muted">
-        Case not found or unassigned in token claims.
+      <div className="p-8 text-center space-y-3">
+        <p className="text-sm text-text-muted">
+          {effectiveCaseId
+            ? 'Case not found or you are not assigned to this case.'
+            : 'No case selected. Open a case from the Dashboard or register a new FIR / Case.'}
+        </p>
+        <Button variant="primary" size="sm" onClick={onBack}>
+          Go to Dashboard
+        </Button>
       </div>
     );
   }
@@ -218,7 +225,43 @@ export const CaseDetail: React.FC<CaseDetailProps> = ({
           </div>
         </div>
 
-        <div className="flex items-center gap-2.5">
+        <div className="flex items-center gap-2.5 flex-wrap">
+          {(['ADMIN', 'SUPERVISOR', 'INVESTIGATOR', 'JUDGE', 'COURT_REGISTRAR'].includes(
+            user?.role || ''
+          )) && (
+            <select
+              aria-label="Case Status"
+              value={currentCase.status === 'CLOSED' ? 'CLOSED' : 'UNDER_INVESTIGATION'}
+              onChange={async (e) => {
+                const nextStatus = e.target.value;
+                try {
+                  const {
+                    data: { session },
+                  } = await supabase.auth.getSession();
+                  const apiBase = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000/api/v1';
+                  const res = await fetch(`${apiBase}/cases/${currentCase.case_id}/status`, {
+                    method: 'PATCH',
+                    headers: {
+                      'Content-Type': 'application/json',
+                      Authorization: `Bearer ${session?.access_token || ''}`,
+                    },
+                    body: JSON.stringify({ status: nextStatus }),
+                  });
+                  if (!res.ok) {
+                    const err = await res.json().catch(() => ({}));
+                    throw new Error(err.error || 'Failed to update status');
+                  }
+                  setCurrentCase({ ...currentCase, status: nextStatus as any });
+                } catch (err: any) {
+                  alert(err?.message || 'Could not update case status');
+                }
+              }}
+              className="px-2.5 py-1.5 text-xs rounded-button bg-bg-elevated border border-border text-text-primary"
+            >
+              <option value="UNDER_INVESTIGATION">Status: Open / Under Investigation</option>
+              <option value="CLOSED">Status: Closed</option>
+            </select>
+          )}
           <Button
             variant="secondary"
             size="sm"

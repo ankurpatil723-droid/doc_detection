@@ -9,6 +9,7 @@ import { searchRouter } from './routes/search.js';
 import { summaryRouter } from './routes/summary.js';
 import { anomaliesRouter } from './routes/anomalies.js';
 import { adminRouter } from './routes/admin.js';
+import { firsRouter } from './routes/firs.js';
 import { verifyPublicHandler } from './routes/verifyPublic.js';
 
 // Load environment variables
@@ -20,7 +21,17 @@ const PORT = process.env.PORT || 8000;
 const allowedOrigin = process.env.FRONTEND_URL || 'http://localhost:3000';
 
 app.use(cors({
-  origin: [allowedOrigin, 'http://localhost:3000', 'http://127.0.0.1:3000'],
+  origin: (origin, callback) => {
+    if (
+      !origin ||
+      origin === allowedOrigin ||
+      /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)
+    ) {
+      callback(null, true);
+    } else {
+      callback(new Error(`Origin ${origin} not allowed by CORS`));
+    }
+  },
   credentials: true,
 }));
 app.use(express.json());
@@ -36,6 +47,7 @@ app.use('/api/v1/search', searchRouter);
 app.use('/api/v1/cases', summaryRouter);
 app.use('/api/v1/anomalies', anomaliesRouter);
 app.use('/api/v1/admin', adminRouter);
+app.use('/api/v1/firs', firsRouter);
 
 /**
  * Health check endpoint.
@@ -46,7 +58,8 @@ app.get('/health', async (_req: Request, res: Response) => {
   try {
     const { error } = await supabaseAdmin
       .from('profiles')
-      .select('count', { count: 'exact', head: true });
+      .select('id')
+      .limit(1);
 
     const latencyMs = Date.now() - startTime;
 

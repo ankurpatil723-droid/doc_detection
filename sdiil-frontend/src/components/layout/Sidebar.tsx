@@ -8,6 +8,8 @@ import {
   ShieldCheck,
   History,
   Menu,
+  FileSpreadsheet,
+  Shield,
 } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth';
 import { Tooltip } from '@/components/ui/Tooltip';
@@ -37,6 +39,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
   const navItems: NavItem[] = [
     { id: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
+    { id: '/firs', label: 'FIR Management', icon: FileSpreadsheet },
     { id: '/cases', label: 'Case Folders', icon: FolderLock },
     {
       id: '/upload',
@@ -58,6 +61,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
     },
     { id: '/verification', label: 'Tamper Verification', icon: ShieldCheck },
     { id: '/audit', label: 'Audit Trail', icon: History },
+    ...(user?.role === 'ADMIN'
+      ? [{ id: '/admin', label: 'Admin Console', icon: Shield }]
+      : []),
   ];
 
   return (
